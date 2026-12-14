@@ -1,0 +1,9 @@
+* text=auto
+
+# 源码统一用 LF，免得在 Windows 编辑器里被整体转成 CRLF，
+# 一次提交就变成"整个文件重写"，看不出真正改了什么。
+*.py   text eol=lf
+*.md   text eol=lf
+*.json text eol=lf
+.gitignore     text eol=lf
+.gitattributes text eol=lf

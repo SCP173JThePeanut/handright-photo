@@ -728,10 +728,14 @@ for i, im in enumerate(images):
             break
         photo_seed = photo.seed
         photo = None
-    if photo_seed is not None:
-        # 和预览里同一个种子 -> 导出时纸张摆位就是预览里看到的那个
-        np.random.seed(photo_seed + i)
-    im_final = opencv_photo_like(im, seed=i)
+    # 预览用的是 seed = photo_seed + i。opencv_photo_like 里有两条随机流：
+    #   * np.random  -> 颗粒噪点、光照噪声
+    #   * random.Random(seed 参数) -> 透视角度、手抖拖影方向
+    # 以前只把 np.random 对齐了，seed 参数还传的是 i（第 0 页就是 0），
+    # 于是"透视角度"两边根本不是同一个 —— 预览和出图当然对不上。
+    ps = i if photo_seed is None else photo_seed + i
+    np.random.seed(ps)
+    im_final = opencv_photo_like(im, seed=ps)
     if show:
         im_final.show()
     save_path = os.path.join(out_dir, f"{i}.png")

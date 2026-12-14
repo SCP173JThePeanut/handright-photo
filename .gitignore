@@ -17,6 +17,12 @@ mask/
 _t/
 _verify/
 
+# 蒙版编辑器导出的图（mask/ 目录之外也可能有）
+mask_*.png
+# JVM / IDEA 的崩溃重放日志，动辄几 MB
+replay_pid*.log
+hs_err_pid*.log
+
 # ---------------- 本机设置 / 预设 ----------------
 # handwrite_settings.json 和存出来的预设里都有你自己填的姓名、学号、正文。
 # 想拿某个预设当示例分享的话，用 git add -f 强制加进去。

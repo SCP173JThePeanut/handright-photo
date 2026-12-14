@@ -289,5 +289,71 @@ check(len(pg) == len(pages_with("head")), "每页抬头不会把页数改掉（%
 pg = pages_with("body")
 check(head_ink(pg[1]) > 0, "正文模式：第 2 页继续写")
 
+print("\n12. 调参预览和出图必须是同一张图")
+# 两条随机流、两种缩放规则，错了任何一条预览都会明显不像：
+#   * 透视角度是"度"不是"像素"：焦距已随图像尺寸缩放，角度不该再乘预览比例，
+#     否则预览的透视弱 1/scale 倍（0.32 → 弱 3 倍）。
+#   * 噪点强度该乘预览比例：整幅缩 f 倍等于每 f² 像素平均，噪声 σ 也变成 f 倍；
+#     不缩的话预览的相对噪点是出图的 1/f 倍，把纸上本来就弱的横线整个埋掉。
+from photo_editor import _KEYS, _PX, PARAMS
+
+check(_PX["PERSPECTIVE_OFFSET"] is False, "透视角度不随预览比例缩")
+check(_PX["grain_strength"] is True, "噪点强度随预览比例缩")
+
+ns["w"], ns["h"] = 1080, 1498
+ns["font_size"], ns["line_spacing"] = 26, 38
+ns["paper_mode"] = "gen"
+ns["WOOD_TEXTURE_PATH"] = "table2.jpg"
+ns["PERSPECTIVE_OFFSET"] = 70
+ns["blocks"] = [{"name": "正文", "text": "预览和出图要一致。" * 10, "kind": "body",
+                 "x": 80, "y": 120, "w": 900, "h": 600}]
+_pg = ns["render_pages"]()[0]
+_sc, _ps = 0.32, 1000
+_sm = _pg.resize((round(_pg.width * _sc), round(_pg.height * _sc)), Image.LANCZOS)
+
+# 完全照着 photo_editor._render_preview 的做法：只缩表里标了 True 的
+_saved = {k: ns[k] for k in _KEYS}
+for _k in _KEYS:
+    _v = _saved[_k]
+    ns[_k] = round(_v * _sc) if _PX[_k] else _v
+ns["motion_blur_size"] = int(ns["motion_blur_size"])
+np.random.seed(_ps)
+_prev = ns["opencv_photo_like"](_sm, seed=_ps)
+for _k, _v in _saved.items():
+    ns[_k] = _v
+np.random.seed(_ps)
+_full = ns["opencv_photo_like"](_pg, seed=_ps)
+
+from PIL import ImageFilter
+
+
+def _corr(p, f):
+    a = p.convert("L").filter(ImageFilter.GaussianBlur(2))
+    b = f.convert("L").resize(p.size, Image.LANCZOS).filter(ImageFilter.GaussianBlur(2))
+    x = np.asarray(a, np.float32).ravel()
+    y = np.asarray(b, np.float32).ravel()
+    x = (x - x.mean()) / (x.std() + 1e-9)
+    y = (y - y.mean()) / (y.std() + 1e-9)
+    return float((x * y).mean())
+
+
+def _snr(im):
+    """纸中部：行均值起伏 = 横线信号，其余 = 噪点。"""
+    a = np.asarray(im.convert("L"), np.float32)
+    band = a[int(a.shape[0] * .45):int(a.shape[0] * .85),
+             int(a.shape[1] * .15):int(a.shape[1] * .85)]
+    sig = band.mean(axis=1).std()
+    return sig / max(band.std() - sig, 1e-6)
+
+
+_r = _corr(_prev, _full)
+check(_r > 0.95, "把出图缩到预览尺寸后相关 %.4f" % _r)
+_s1, _s2 = _snr(_prev), _snr(_full.resize(_prev.size, Image.LANCZOS))
+# 预览是"先把整页缩小再套效果"，出图是"先套效果再缩小"。前者会让纸上的
+# 2px 横线在进管线之前就变成 0.6px，所以清晰度天然差一截（实测 ~1.3 vs ~2.4）。
+# 这里只要求"同一个量级" —— 真正会让人看着不像的是噪点糊住线，那一条已经归零了。
+check(min(_s1, _s2) / max(_s1, _s2) > 0.5,
+      "横线清晰度同量级：预览信噪比 %.2f vs 出图 %.2f" % (_s1, _s2))
+
 print("\n%s" % ("全部通过" if not fail else "有 %d 项失败: %s" % (len(fail), fail)))
 sys.exit(1 if fail else 0)

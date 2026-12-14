@@ -33,10 +33,16 @@ PARAMS = [
     ("WOOD_SHIFT_Y",       "木纹位置 Y",    "float", 0.0,  1.0,  0.01, False),
     ("DESK_MARGIN",        "桌面留边",      "float", 0.0,  0.5,  0.01, False),
     ("BG_SCALE",           "透视余量",      "float", 1.0,  3.0,  0.01, False),
-    ("PERSPECTIVE_OFFSET", "随机透视幅度",  "int",   0,    220,  1,    True),
+    # 透视角度是个"度"不是"像素"：perspective_corners 里焦距 f 已经跟着图像尺寸
+    # 缩放了，相对变形量只取决于角度。这里要是把角度也乘上预览比例，预览的透视会
+    # 比出图弱 1/scale 倍（0.32 → 弱 3 倍），看着就不像同一张图。
+    ("PERSPECTIVE_OFFSET", "随机透视幅度",  "int",   0,    220,  1,    False),
     ("blur_sigma",         "虚焦",          "float", 0,    6.0,  0.05, True),
     ("motion_blur_size",   "手抖拖影",      "int",   0,    25,   1,    True),
-    ("grain_strength",     "传感器噪点",    "int",   0,    60,   1,    False),
+    # 噪点要跟着缩：整幅缩 f 倍等于每 f² 像素求平均，噪声标准差也变成 f 倍。
+    # 不缩的话预览在低分辨率上重新生成同样 ±15 的噪点，相对强度是出图的 1/f 倍，
+    # 把纸上本来就不多的横线对比整个埋掉 —— 预览糊成一团、出图清清楚楚。
+    ("grain_strength",     "传感器噪点",    "int",   0,    60,   1,    True),
     ("GLOBAL_DARKNESS",    "整体亮度",      "float", 0.4,  1.25, 0.01, False),
     ("LIGHT_BASE",         "光照基准",      "int",   120,  255,  1,    False),
     ("VIGNETTE_STRENGTH",  "暗角",          "int",   0,    200,  1,    False),

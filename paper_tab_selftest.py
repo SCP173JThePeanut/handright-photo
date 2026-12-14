@@ -170,9 +170,16 @@ pt.refit()
 
 
 def ink_box():
+    """只看纸那块里的墨迹包围盒 —— 预览现在带一圈桌面，不能整幅扫。
+
+    往里缩 3px：纸和桌面的边界会因为取整差一两个像素，扫进去就变成"整幅都有墨"。
+    """
     a = np.asarray(pt._preview.convert("L"))
-    ys, _xs = np.where(a < 200)          # 空白纸 ~248，字是深灰
-    return (int(ys.min()), int(ys.max())) if len(ys) else None
+    x0, y0 = int(round(pt._px)) + 3, int(round(pt._py)) + 3
+    x1 = int(round(pt._px)) + int(round(int(pt.values["w"]) * pt._k)) - 3
+    y1 = int(round(pt._py)) + int(round(int(pt.values["h"]) * pt._k)) - 3
+    ys, _xs = np.where(a[y0:y1, x0:x1] < 200)      # 纸 ~248，字是深灰
+    return (int(ys.min()) + y0, int(ys.max()) + y0) if len(ys) else None
 
 
 b0 = ink_box()
@@ -212,6 +219,20 @@ check(len(pt._blocks()) == 1 and pt._blocks()[0]["name"] == "新的",
 pt.commit()
 check(se4.values["paper_image"] == "paper2.png",
       "commit 不会把旧路径写回去（%r）" % se4.values["paper_image"])
+
+print("\n14. 预览要按 DESK_MARGIN 把桌面那一圈也画出来（否则和出图对不上）")
+for m in (0.0, 0.06, 0.2):
+    se4.values["DESK_MARGIN"] = m
+    pt.refit()
+    w = int(se4.values["w"])
+    paper_px = w * pt._k                      # 纸在画布上的宽
+    frame_px = se4.values["w"] * (1 + 2 * m) * pt._k
+    # 纸左边到画布左边的距离 / 画布宽，应该正好等于 m 的占比
+    ratio = pt._px / frame_px if frame_px else 0
+    want = m / (1 + 2 * m)
+    check(abs(ratio - want) < 0.01,
+          "DESK_MARGIN=%.2f 时桌面边框占 %.3f（应为 %.3f）" % (m, ratio, want))
+check(abs(se4.values["DESK_MARGIN"] - 0.2) < 1e-9, "上面循环确实改过 values")
 
 if os.path.exists(SETTINGS_FILE):
     os.remove(SETTINGS_FILE)

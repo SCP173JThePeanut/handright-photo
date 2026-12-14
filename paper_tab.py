@@ -64,6 +64,7 @@ class PaperTab(object):
         self._img_item = None
         self._k = 1.0
         self._ox = self._oy = 0.0
+        self._px = self._py = 0.0
         self._font_cache = {}
         self._base = None
         self._preview = None
@@ -266,8 +267,11 @@ class PaperTab(object):
             self._font_cache[px] = f or ImageFont.load_default()
         return self._font_cache[px]
 
-    def _draw_text_preview(self, img, k):
-        """把每块的字用普通字体画上去 —— 这样改字号/行距/对齐能立刻看见效果。"""
+    def _draw_text_preview(self, img, k, padx=0, pady=0):
+        """把每块的字用普通字体画上去 —— 这样改字号/行距/对齐能立刻看见效果。
+
+        padx/pady 是纸在画布里的偏移（预览带了一圈桌面），区域坐标是纸坐标。
+        """
         d = ImageDraw.Draw(img)
         for b in self.values.get("blocks") or []:
             text = (b.get("text") or "").strip()
@@ -276,7 +280,7 @@ class PaperTab(object):
             size = int(b.get("size") or 0) or int(self.values["font_size"])
             spacing = int(b.get("spacing") or 0) or int(self.values["line_spacing"])
             fnt = self._sys_font(size * k)
-            x0, y0 = b["x"] * k, b["y"] * k
+            x0, y0 = b["x"] * k + padx, b["y"] * k + pady
             maxw, maxh = b["w"] * k, b["h"] * k
             step = max(2.0, spacing * k)
             # 先按宽度折行
@@ -310,11 +314,22 @@ class PaperTab(object):
         cw = max(50, self.canvas.winfo_width())
         ch = max(50, self.canvas.winfo_height())
         w, h = int(self.values["w"]), int(self.values["h"])
-        self._k = min(cw / float(w), ch / float(h))
-        self._ox = (cw - w * self._k) / 2.0        # 画布比纸宽，就居中放
-        self._oy = (ch - h * self._k) / 2.0
+        # 出图时 opencv_photo_like 会按 DESK_MARGIN 在纸四周留一圈桌面，
+        # 预览必须把这一圈也画出来 —— 否则"预览里纸铺满整个画面、出图里纸被桌面围住"，
+        # 位置看着就对不上了。
+        m = max(0.0, float(self.values.get("DESK_MARGIN") or 0))
+        fw, fh = w * (1 + 2 * m), h * (1 + 2 * m)          # 出图的整体尺寸
+        self._k = min(cw / fw, ch / fh)
+        self._ox = (cw - fw * self._k) / 2.0
+        self._oy = (ch - fh * self._k) / 2.0
+        self._px, self._py = w * m * self._k, h * m * self._k   # 纸在画布里的偏移
         dw, dh = max(1, int(w * self._k)), max(1, int(h * self._k))
-        self._base = self._paper_at(dw, dh)        # 纸本身（不带字），文字每次现画
+        paper_img = self._paper_at(dw, dh)
+        fwid = max(1, int(round(fw * self._k)))
+        fhei = max(1, int(round(fh * self._k)))
+        desk = Image.new("RGB", (fwid, fhei), (170, 150, 126))  # 示意用的桌面底色
+        desk.paste(paper_img, (int(round(self._px)), int(round(self._py))))
+        self._base = desk                                  # 纸 + 桌面（不带字）
         self._rebake()
         self.redraw()
         self._refresh_list()
@@ -324,7 +339,7 @@ class PaperTab(object):
         if self._base is None:
             return
         img = self._base.copy()
-        self._draw_text_preview(img, self._k)
+        self._draw_text_preview(img, self._k, self._px, self._py)
         self._preview = img                       # 留一份，方便排查/自检
         self._photo = ImageTk.PhotoImage(img)
         if self._img_item is not None and self.canvas.find_withtag(self._img_item):
@@ -332,10 +347,12 @@ class PaperTab(object):
 
     # ------------------------------------------------------------------ 画布
     def _to_img(self, cx, cy):
-        return (cx - self._ox) / self._k, (cy - self._oy) / self._k
+        return ((cx - self._ox - self._px) / self._k,
+                (cy - self._oy - self._py) / self._k)
 
     def _to_cv(self, ix, iy):
-        return ix * self._k + self._ox, iy * self._k + self._oy
+        return (ix * self._k + self._px + self._ox,
+                iy * self._k + self._py + self._oy)
 
     def redraw(self):
         c = self.canvas
